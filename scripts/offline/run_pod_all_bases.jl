@@ -17,6 +17,14 @@ include(joinpath(SRC_DIR, "experiment.jl"))     # T_SPINUP, MARGIN_M, shared set
 const L         = 50
 const INCLUDE_MEMBERS = ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11"]
 const EXCLUDE_MEMBERS = nothing
+# Representativeness error: low-rank + diagonal RepErrorLR (src/reperror.jl), RANK-MATCHED — one
+# file per (fold, filter rank), rep_error_lr_truth_<id>_r<r>.jld2. Replaces the parametric
+# Matérn RepError (indefinite on the rake; over-confident at σ = 0.1). Default ranks = the paper
+# rank sweep (scripts/configs/paper-experiments-1.toml); override e.g. SESP_REP_RANKS=10 SESP_REP_Q=25.
+# Cost ≈ two d×N² passes per rank per fold (N = 3216 full-record snapshots).
+const REP_RANKS = parse.(Int, split(get(ENV, "SESP_REP_RANKS", "2,3,4,5,7,10,15,20"), ","))
+const REP_Q     = parse(Int, get(ENV, "SESP_REP_Q", "50"))
+maximum(REP_RANKS) <= L || error("REP_RANKS $REP_RANKS exceed basis L=$L")
 
 include(joinpath(SRC_DIR, "fasteddy_io.jl"))
 include(joinpath(SRC_DIR, "pod.jl"))
@@ -28,7 +36,7 @@ using JLD2
 
 n_blas = parse(Int, get(ENV, "SLURM_CPUS_PER_TASK", "1"))
 BLAS.set_num_threads(n_blas)
-@info "BLAS threads: $(BLAS.get_num_threads())"
+@info "BLAS threads: $(BLAS.get_num_threads())   RepErrorLR ranks $REP_RANKS, q=$REP_Q"
 flush(stderr)
 
 # Which folds to build: "truth" (all 12 prior members, held out = config truth member) plus
@@ -75,9 +83,15 @@ for fold_id in FOLD_IDS
         mdl = get_prior_and_process_noise(basis)
         save_models(mdl, models_filename(BASES_DIR, basis.truth_id))
 
-        rep = build_rep_error(basis, basis_members, domain;
-                               gram=fold_gram, cache=cache, t_spinup=T_SPINUP, margin_m=MARGIN_M)
-        save_rep_error(rep, rep_error_filename(BASES_DIR, basis.truth_id))
+        # NESTING: fold_gram is this basis's OWN pool Gram, so the inner LOO folds never see
+        # the held-out member (see reperror.jl header).
+        reps = build_rep_error_lowrank(basis, basis_members, domain;
+                                       gram=fold_gram, cache=cache, ranks=REP_RANKS, q=REP_Q,
+                                       t_spinup=T_SPINUP)
+        for r in REP_RANKS
+            save_rep_error_lr(reps[r], rep_error_lr_filename(BASES_DIR, basis.truth_id, r))
+        end
+        reps = nothing; GC.gc()
 
         @info ">>> done: $fold_id"
     catch e

@@ -2,9 +2,9 @@
 #SBATCH --job-name=pod_all_bases
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=16
+#SBATCH --cpus-per-task=32
 #SBATCH --mem=750G
-#SBATCH --time=24:00:00
+#SBATCH --time=3-00:00:00
 #SBATCH --output=/home/cego6160/workspace/ensemble_runs_paper/SESP-WFE/log/pod_all_%j.log
 
 # Build every POD basis for the FULL 12-member ensemble in ONE Julia process:
@@ -17,6 +17,13 @@
 # matrix from disk independently per fold (O(M^2) total disk reads across folds).
 #   sbatch slurm/offline/run_pod_all_bases.sh                 # truth + 00..11
 #   sbatch slurm/offline/run_pod_all_bases.sh truth 09 10 11  # only these folds
+#   SESP_REP_RANKS=10 sbatch slurm/offline/run_pod_all_bases.sh   # RepErrorLR ranks (default: sweep 2..20)
+# Rep error is RepErrorLR (rank-matched): Bases-<tag>/rep_error_lr_truth_<id>_r<r>.jld2.
+# Memory: 12-member full-record cache ≈ 472 GB + inner fold bases ≈ 1.8 GB per mode of max rank
+# (≈ 35 GB at r=20) + F ≈ 7.3 GB per rank, all ranks held until saved (≈ 59 GB for 8) + bases
+# and chunk buffers ≈ 20 GB → ~590 GB for the default sweep.
+# Time: caching + Gram ≈ 2.75 h; then per fold ≈ inner LOO bases + one d×N² pass per rank
+# (N = 3216) → roughly 1.5–2 h/fold × 13 folds ≈ 1–1.5 days for the sweep.
 
 set -euo pipefail
 source /home/cego6160/workspace/ensemble_runs_paper/SESP-WFE/slurm/common.sh
