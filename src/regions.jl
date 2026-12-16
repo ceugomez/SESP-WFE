@@ -8,9 +8,9 @@
 #
 # Regions:
 #   "full" — the whole analysis domain (sponge margin excluded).
-# The wake scoring box was removed 2026-11-05: it is being redesigned for the new ensemble
-# setup. Add the revised region here (a constructor + a make_region branch); every scoring
-# driver should then take it by name.
+#   "wake" — (2026-11-20) the middle third of the analysis domain in y, every x and z of the
+#            domain (so x already excludes the sponge + buffer margin). The previous wake box
+#            was removed 2026-11-05; this is its replacement for the lowvar paper experiments.
 include("fasteddy_io.jl")   # GridInfo, AnalysisDomain
 
 struct Region
@@ -40,8 +40,26 @@ end
 region_full(domain::AnalysisDomain) =
     Region("full", "entire analysis domain (sponge margin excluded)", trues(domain.n_grid))
 
+"""
+    region_wake(grid, domain) -> Region
+
+Middle third in y of the analysis domain, all x and all z inside it. Cell y positions are
+grid.yPos (masked order), so the box follows the domain, not the full grid: with the 600 m
+lateral margin the domain spans [y_lo, y_hi] and the region keeps y_lo + (y_hi − y_lo)/3 ≤ y ≤
+y_lo + 2(y_hi − y_lo)/3.
+"""
+function region_wake(grid::GridInfo, domain::AnalysisDomain)
+    y  = grid.yPos[domain.mask]
+    lo, hi = extrema(y)
+    a, b = lo + (hi - lo) / 3, lo + 2(hi - lo) / 3
+    cells = BitVector((y .>= a) .& (y .<= b))
+    Region("wake", "middle third of the analysis domain in y ($(round(a)) to $(round(b)) m), all x, all z",
+           cells)
+end
+
 "Look up a region by name. The single entry point drivers should use."
 function make_region(name::AbstractString, grid::GridInfo, domain::AnalysisDomain)
     name == "full" && return region_full(domain)
-    error("unknown region '$name' (defined: full)")
+    name == "wake" && return region_wake(grid, domain)
+    error("unknown region '$name' (defined: full, wake)")
 end
