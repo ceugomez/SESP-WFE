@@ -1,0 +1,29 @@
+# paper-experiments-1-smoke.toml — fast end-to-end check of scripts/paper-experiments-1.jl on
+# the 11 finished lowvar members (09 still running): 2 folds, 10 snapshots, two ranks, both σ.
+# Not a result. Outputs: results/lowvar/paper-experiments-1-smoke/.
+
+name     = "paper-experiments-1-smoke"
+ensemble = "ensemble-lowvar"
+members  = ["00", "01", "02", "03", "04", "05", "06", "07", "08", "10", "11"]
+folds    = ["04", "11"]
+
+n_snap  = 10
+sigmas  = [0.1, 0.5]
+sensors = ["rake"]
+ens_max_obs = 200
+
+ranks        = [5, 10]
+primary_rank = 10
+rep_q        = 25
+
+region = "wake"
+
+methods   = ["rokf_rep", "rokf_norep", "enoi", "enkf", "library", "obs_mean", "prior_mean"]
+enkf_ne   = 20
+enkf_seed = 20261118
+
+dist_bins_m = [0.0, 100.0, 250.0, 500.0, 1000.0, 2000.0, inf]
+
+snapshot_folds = ["04"]
+snapshot_steps = [1, 5, 10]
+snapshot_z_agl = [10.0, 50.0, 100.0]

@@ -1,0 +1,47 @@
+# paper-experiments-1.toml — the lowvar paper experiment set (scripts/paper-experiments-1.jl).
+# Everything that defines a result lives here; the driver copies this file next to every fold's
+# outputs. Change a value → rerun the folds (bases are reused only if their inputs match).
+#
+#   sbatch slurm/paper-experiments-1.sh scripts/configs/paper-experiments-1.toml
+
+name     = "paper-experiments-1"          # results/<tag>/<name>/, figure/<tag>/<name>/
+ensemble = "ensemble-lowvar"              # sets SESP_ENSEMBLE (→ <tag> = lowvar)
+
+# Leave-one-member-out: each fold treats one member as truth and the OTHER members as the prior
+# ensemble (basis, Σ0/Q, rep error, EnOI/EnKF pool, library). "truth" (the nature run, centered
+# in the forcing distribution) may be added to `folds`; its pool is then every member.
+members = ["00", "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11"]
+folds   = "all"                           # "all" = every member, or an explicit list
+
+n_snap  = 0           # first N post-spin-up snapshots per member (6 s apart); 0 = full record (paper)
+sigmas  = [0.1, 0.5]  # per-component sensor noise σ (m/s); 0.1 is the headline case
+sensors = ["rake"]    # "rake" (15 sensors, 45 obs) and/or "dense" (lattice; EnOI/EnKF skipped
+                      # above ens_max_obs observations — d × m gain matrices)
+ens_max_obs = 200
+
+ranks        = [2, 3, 4, 5, 7, 10, 15, 20]   # ROKF ranks (rank sweep)
+primary_rank = 10     # rank used for snapshots and single-rank figures (must be in ranks)
+rep_q        = 50     # residual modes kept by the low-rank rep-error model (RepErrorLR)
+
+region = "wake"       # scoring region from src/regions.jl ("full" is always scored too)
+
+# rokf_rep    reduced-order KF (Solonen et al. 2016), R = R_sensor + R_rep (RepErrorLR, rank-matched)
+# rokf_norep  same filter, R = R_sensor only (no rep error, no tail clutter)
+# rokf_single rokf_norep on a basis + Σ0/Q built from ONE run (single_member), not the pool
+# rokf_static rokf_rep without cycling: each step from the prior alone (static gappy-POD regression + R_rep)
+# enoi        unlocalized ensemble OI / PhIK: x̄ + BHᵀ(HBHᵀ+R)⁻¹(y − Hx̄), B = pool covariance
+# enkf        cycled perturbed-obs EnKF, full state, unlocalized, persistence + pool increments
+# library     per step, the pool member whose snapshot best fits the observations (sensor misfit)
+# obs_mean    per step, the mean of the observations, per component, as a uniform field
+# prior_mean  the pool mean (climatology) — the no-skill reference
+methods   = ["rokf_rep", "rokf_norep", "rokf_static", "rokf_single", "enoi", "enkf", "library", "obs_mean", "prior_mean"]
+enkf_ne   = 50
+single_member = "truth"   # rokf_single: run whose own POD/Σ0/Q form the single-run ROM. "truth" is the
+                          # nature run forced at the forcing-distribution mean (270°, 10 m/s)
+enkf_seed = 20261118
+
+dist_bins_m = [0.0, 100.0, 250.0, 500.0, 1000.0, 2000.0, inf]   # distance to nearest sensor
+
+snapshot_folds = ["04", "11"]                 # folds that also write top-down field slices
+snapshot_steps = [1, 2, 5, 10, 30, 67]        # clipped to the record length
+snapshot_z_agl = [10.0, 50.0, 100.0]
