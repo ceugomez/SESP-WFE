@@ -3,7 +3,7 @@
 #
 # Plot the 2D Gaussian prior over (wind speed, wind direction) as filled
 # contours, and overlay scatter points for the sampled ensemble members
-# and the truth member. Reads ensemble_config.json written by
+# (all runs, since each is truth once under LOO) and the prior mean. Reads ensemble_config.json written by
 # create_synthetic_ensemble_sim.py.
 
 #
@@ -16,20 +16,15 @@
 import argparse
 import json
 import os
+import sys
 import numpy as np
 import matplotlib
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
+from matplotlib.lines import Line2D
 
-# AMS figure style: sans-serif (Arial/Helvetica), 7-8 pt text at final size, TrueType in PDF
-plt.rcParams.update({
-    "font.family": "sans-serif",
-    "font.sans-serif": ["Arial", "Helvetica", "Liberation Sans", "DejaVu Sans"],
-    "font.size": 8, "axes.labelsize": 8, "xtick.labelsize": 7, "ytick.labelsize": 7,
-    "legend.fontsize": 7, "axes.linewidth": 0.6, "pdf.fonttype": 42, "ps.fonttype": 42,
-    "mathtext.default": "regular",
-})
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "viz"))
+import ams_style as ams
 
 REPO_ROOT = "/home/cego6160/workspace/ensemble_runs_paper"
 FIG_DIR   = os.path.join(REPO_ROOT, "SESP-WFE", "preprocessing")
@@ -54,8 +49,10 @@ def main():
     mu    = np.array([ens["mu_spd_ms"],   ens["mu_dir_deg"]])
     sigma = np.array([ens["sigma_spd_ms"], ens["sigma_dir_deg"]])
 
-    members = cfg["prior_members"]
-    truth   = cfg["truth_member"]
+    # Evaluation is leave-one-out: every run (incl. the one labelled "truth" in the
+    # config, which sits at the prior mean) is truth exactly once, so all runs are
+    # plotted identically as members of one pool.
+    members = cfg["prior_members"] + [cfg["truth_member"]]
 
     m_spd = np.array([m["spd_ms"]      for m in members])
     m_dir = np.array([m["met_dir_deg"] for m in members])
@@ -68,12 +65,19 @@ def main():
     # Mahalanobis radius in units of sigma (prior is diagonal)
     R = np.hypot((SPD - mu[0]) / sigma[0], (DIR - mu[1]) / sigma[1])
 
-    # --- Plot (AMS: single column = 19 pc = 3.2 in; no title, caption goes in LaTeX) ---
-    fig, ax = plt.subplots(figsize=(3.2, 3.0), constrained_layout=True)
+    # --- Plot (AMS single column, no title; legend/metadata in a croppable key strip) ---
+    ams.use()
+    info = (f"Prior $\\mu$ = ({mu[1]:g}\u00b0, {mu[0]:g} {ams.MS}); "
+            f"$\\sigma$ = ({sigma[1]:g}\u00b0, {sigma[0]:g} {ams.MS}); "
+            f"{ens['sampler'].replace('gaussian_lhs', 'Gaussian LHS')}; "
+            "each run is truth once (LOO)")
+    fig, body, key = ams.figure(ams.W1, body_h=3.0,
+                                key_h=ams.key_height(2, ncol=2, info=info, width=ams.W1))
+    ax = body.subplots()
 
     # Density is a monotone function of R, so discrete 1/2/3-sigma bands carry the same
     # information as a colorbar of unnormalized density, and read in grayscale.
-    bands = ["#c6dbef", "#9ecae1", "#6baed6"]   # outside 3, 2-3, 1-2 sigma ... inner below
+    bands = ["#c6dbef", "#9ecae1", "#6baed6"]   # 2-3, 1-2, 0-1 sigma
     ax.contourf(DIR, SPD, R, levels=[0, 1, 2, 3], colors=bands[::-1], zorder=0)
     ax.contour(DIR, SPD, R, levels=[1, 2, 3], colors="0.35", linewidths=0.5,
                linestyles="--", zorder=1)
@@ -83,26 +87,28 @@ def main():
                     textcoords="offset points", ha="center", va="bottom",
                     fontsize=6, color="0.3", zorder=2)
 
-    ax.scatter(m_dir, m_spd, s=14, c="k", zorder=5, linewidths=0, label="Ensemble members")
-    ax.scatter(truth["met_dir_deg"], truth["spd_ms"], marker="*", s=70, c="white",
-               edgecolor="k", linewidths=0.7, zorder=6, label="Truth")
-    ax.scatter(mu[1], mu[0], marker="+", s=36, c="k", linewidths=0.9, zorder=7,
-               label="Prior mean")
+    # prior mean drawn under the members: one run sits exactly at the mean, and its dot
+    # stays visible inside the cross
+    ax.scatter(mu[1], mu[0], marker="+", s=90, c="0.15", linewidths=0.8, zorder=4)
+    ax.scatter(m_dir, m_spd, s=12, c="k", zorder=5, linewidths=0)
 
     ax.set_xlim(dir_[0], dir_[-1])
     ax.set_ylim(spd[0], spd[-1])
     ax.set_box_aspect(1)   # equal sigma-units per axis -> rings render as circles
     ax.set_xlabel("Wind direction (\u00b0)")
-    ax.set_ylabel("Wind speed (m s$^{-1}$)")
+    ax.set_ylabel(f"Wind speed ({ams.MS})")
     ax.xaxis.set_major_locator(mticker.MaxNLocator(5))
     ax.yaxis.set_major_locator(mticker.MaxNLocator(5))
-    ax.tick_params(direction="out", length=3, width=0.6)
-    ax.legend(loc="lower right", frameon=True, framealpha=0.9, edgecolor="0.7",
-              fancybox=False, borderpad=0.4, handletextpad=0.3, labelspacing=0.3)
+    ax.tick_params(direction="out")
 
-    for ext in ("pdf", "png"):
-        fig.savefig(os.path.splitext(fig_out)[0] + "." + ext, dpi=300)
-    print(f"wrote {os.path.splitext(fig_out)[0]}.pdf|png")
+    handles = [Line2D([], [], ls="none", marker="o", ms=3.5, mfc="k", mec="none"),
+               Line2D([], [], ls="none", marker="+", ms=6, mec="0.15", mew=0.8)]
+    labels = [f"Ensemble runs ($N$ = {len(members)})", "Prior mean"]
+    ams.key_strip(key, handles, labels, info=info, ncol=2)
+
+    stem = os.path.splitext(fig_out)[0]
+    ams.save(fig, stem, body=body)
+    print(f"wrote {stem}[_body].pdf|png")
 
 
 if __name__ == "__main__":
